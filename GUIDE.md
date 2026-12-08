@@ -253,6 +253,13 @@ with a significant performance penalty, and is therefore disabled by default.
 For a more in depth description of how glob patterns in a `.gitignore` file
 are interpreted, please see `man gitignore`.
 
+Brace alternation is not part of gitignore syntax. ripgrep therefore treats
+`{` and `}` literally in ignore files, just like git. This applies to
+`.gitignore`, `.ignore`, `.rgignore`, repository exclude files, global
+exclude files and files given with `--ignore-file`. For example, an ignore
+pattern like `*.{txt,rs}` matches only file names ending in the literal
+suffix `.{txt,rs}`; it does not match every `.txt` or `.rs` file.
+
 
 ### Manual filtering: globs
 
@@ -303,9 +310,12 @@ files ending with `.toml`. (Note that `-g '!*.toml'` accomplishes the same
 task, but is typically more annoying to use in a shell because it requires
 quoting.)
 
-Globs are interpreted in exactly the same way as `.gitignore` patterns. That
-is, later globs will override earlier globs. For example, the following command
-will search only `*.toml` files:
+Globs are interpreted in almost the same way as `.gitignore` patterns, except
+that brace alternatives are supported as an extension. For example,
+`-g '*.{txt,rs}'` matches both `*.txt` and `*.rs` files even though the same
+pattern in an ignore file treats the braces literally. Later globs will
+override earlier globs. For example, the following command will search only
+`*.toml` files:
 
 ```
 $ rg lexopt -G '*.toml' -g '*.toml'

@@ -926,6 +926,35 @@ rgtest!(
     }
 );
 
+// See: https://github.com/BurntSushi/ripgrep/issues/1221
+rgtest!(
+    r1221_gitignore_braces_are_literal,
+    |dir: Dir, mut cmd: TestCommand| {
+        dir.create_dir(".git");
+        dir.create(".gitignore", "*.txt{}");
+        dir.create("foo.rs", "");
+        dir.create("foo.txt", "");
+        dir.create("foo.txt{}", "");
+
+        eqnice!(
+            sort_lines("foo.rs\nfoo.txt\n"),
+            sort_lines(&cmd.arg("--files").stdout())
+        );
+
+        let mut cmd = dir.command();
+        eqnice!(
+            sort_lines("foo.rs\nfoo.txt\n"),
+            sort_lines(
+                &cmd.arg("--no-ignore")
+                    .arg("--files")
+                    .arg("-g")
+                    .arg("*.{txt,rs}")
+                    .stdout()
+            )
+        );
+    }
+);
+
 // See: https://github.com/BurntSushi/ripgrep/issues/1259
 rgtest!(r1259_drop_last_byte_nonl, |dir: Dir, mut cmd: TestCommand| {
     dir.create("patterns-nonl", "[foo]");

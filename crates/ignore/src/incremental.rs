@@ -999,7 +999,7 @@ mod tests {
         let td = tmpdir();
         let root = td.path().join("work");
         mkdirp(&root);
-        wfile(td.path().join(".ignore"), "{bad\n*.tmp\n");
+        wfile(td.path().join(".ignore"), "[z-a]\n*.tmp\n");
 
         let mut builder = builder(&root);
         builder.git_ignore(false).git_exclude(false);

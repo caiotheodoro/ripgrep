@@ -5,6 +5,11 @@ against file paths.
 Note that this module implements the specification as described in the
 `gitignore` man page from scratch. That is, this module does *not* shell out to
 the `git` command line tool.
+
+Like git, this module does not treat `{` and `}` as alternation delimiters in
+gitignore patterns. They are matched literally by default. Callers that need
+globset's alternation behavior can opt into it by calling
+[`GitignoreBuilder::literal_braces`] with `false`.
 */
 
 use std::{
@@ -368,6 +373,7 @@ pub struct GitignoreBuilder {
     root: PathBuf,
     globs: Vec<Glob>,
     case_insensitive: bool,
+    literal_braces: bool,
     allow_unclosed_class: bool,
 }
 
@@ -385,6 +391,7 @@ impl GitignoreBuilder {
             root: strip_prefix("./", root).unwrap_or(root).to_path_buf(),
             globs: vec![],
             case_insensitive: false,
+            literal_braces: true,
             allow_unclosed_class: true,
         }
     }
@@ -585,6 +592,7 @@ impl GitignoreBuilder {
             .literal_separator(true)
             .case_insensitive(self.case_insensitive)
             .backslash_escape(true)
+            .literal_braces(self.literal_braces)
             .allow_unclosed_class(self.allow_unclosed_class)
             .build()
             .map_err(|err| Error::Glob {
@@ -610,6 +618,22 @@ impl GitignoreBuilder {
         // release.
         self.case_insensitive = yes;
         Ok(self)
+    }
+
+    /// Toggle whether `{` and `}` are treated as literal characters instead
+    /// of delimiters for alternate groups.
+    ///
+    /// When this option is changed, only globs added after the change will be
+    /// affected.
+    ///
+    /// This is enabled by default in order to match git's behavior. Namely,
+    /// git does not support brace expansion in gitignore patterns, so a
+    /// pattern like `*.{txt,rs}` only matches file names ending in the
+    /// literal suffix `.{txt,rs}`. It does not match `foo.txt` or `foo.rs`.
+    /// Disable this option to restore globset's brace alternation behavior.
+    pub fn literal_braces(&mut self, yes: bool) -> &mut GitignoreBuilder {
+        self.literal_braces = yes;
+        self
     }
 
     /// Toggle whether unclosed character classes are allowed. When allowed,
@@ -892,6 +916,16 @@ mod tests {
     ignored!(ig42, ROOT, "s*.rs", "sfoo.rs");
     ignored!(ig43, ROOT, "**", "foo.rs");
     ignored!(ig44, ROOT, "**/**/*", "a/foo.rs");
+    ignored!(ig45, ROOT, "*.{txt,rs}", "foo.{txt,rs}");
+    ignored!(ig46, ROOT, "*.txt{}", "foo.txt{}");
+    ignored!(
+        ig47,
+        ROOT,
+        "{{cookiecutter.project_name}}.yml",
+        "{{cookiecutter.project_name}}.yml"
+    );
+    ignored!(ig48, ROOT, "{foo", "{foo");
+    ignored!(ig49, ROOT, "foo}", "foo}");
 
     not_ignored!(ignot1, ROOT, "amonths", "months");
     not_ignored!(ignot2, ROOT, "monthsa", "months");
@@ -917,6 +951,8 @@ mod tests {
     not_ignored!(ignot17, ROOT, "src/*.rs", "src/grep/src/main.rs");
     not_ignored!(ignot18, ROOT, "path1/*", "path2/path1/foo");
     not_ignored!(ignot19, ROOT, "s*.rs", "src/foo.rs");
+    not_ignored!(ignot20, ROOT, "*.{txt,rs}", "foo.txt");
+    not_ignored!(ignot21, ROOT, "*.txt{}", "foo.txt");
 
     // A bare "!" leaves no pattern behind, the way git treats it. Git allows
     // a negation marker with nothing after it, but that means the line is a
@@ -927,6 +963,19 @@ mod tests {
     ignored!(ig_bare_negation_cancels_ignore, ROOT, "*.tmp\n!", "a/x.tmp");
     ignored!(ig_ignore_after_bare_negation, ROOT, "!\n*.tmp", "a/x.tmp");
     not_ignored!(ig_bare_negation_only, ROOT, "!", "a/x.tmp");
+
+    #[test]
+    fn literal_braces_can_be_disabled() {
+        let gi = GitignoreBuilder::new(ROOT)
+            .literal_braces(false)
+            .add_str(None, "*.{txt,rs}")
+            .unwrap()
+            .build()
+            .unwrap();
+        assert!(gi.matched("foo.txt", false).is_ignore());
+        assert!(gi.matched("foo.rs", false).is_ignore());
+        assert!(!gi.matched("foo.{txt,rs}", false).is_ignore());
+    }
 
     #[test]
     fn test_issue_2745() {

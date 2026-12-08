@@ -2538,8 +2538,9 @@ impl Flag for Glob {
         r#"
 Include or exclude files and directories for searching that match the given
 glob. This always overrides any other ignore logic. Multiple glob flags may
-be used. Globbing rules match \fB.gitignore\fP globs. Precede a glob with a
-\fB!\fP to exclude it, alternatively use the \flag{glob-not} flag for negation.
+be used. Globbing rules match \fB.gitignore\fP globs, except that brace
+alternatives are supported as an extension. Precede a glob with a \fB!\fP
+to exclude it, alternatively use the \flag{glob-not} flag for negation.
 If multiple globs match a file or directory, the glob
 given later in the command line takes precedence.
 .sp
@@ -2549,10 +2550,10 @@ is equivalent to
 .BI "\-g " "abc " "\-g " abd.
 Empty alternatives like
 .BI "\-g '" ab{,c} '
-are not currently supported. Note that this syntax extension is also currently
-enabled in \fBgitignore\fP files, even though this syntax isn't supported by
-git itself. ripgrep may disable this syntax extension in gitignore files, but
-it will always remain available via the \flag{glob} flag.
+are not currently supported. Note that this syntax extension is not enabled
+in ignore files. Since git does not support brace alternatives in gitignore
+patterns, ripgrep treats braces literally in ignore files. The extension
+remains available via the \flag{glob} flag.
 .sp
 When this flag is set, every file and directory is applied to it to test for
 a match. For example, if you only want to search in a particular directory
@@ -2691,9 +2692,10 @@ impl Flag for GlobNot {
         r#"
 Exclude files and directories for searching that match the given glob. This
 always overrides any other ignore logic. Multiple globs may be used. Globbing
-rules match \fB.gitignore\fP globs. This is equivalent to \flag{glob} with a
-\fB!\fP prefix. If multiple globs match a file or directory, the glob given
-later in the command line takes precedence.
+rules match \fB.gitignore\fP globs, except that brace alternatives are
+supported as an extension. This is equivalent to \flag{glob} with a \fB!\fP
+prefix. If multiple globs match a file or directory, the glob given later in
+the command line takes precedence.
 .sp
 Note that this flag has no effect if a subsequent \flag{glob} or
 \flag{glob-not} flag re-includes a file or directory that this flag excludes.
@@ -3219,9 +3221,10 @@ impl Flag for IGlob {
         r"
 Include or exclude files and directories for searching that match the given
 glob. This always overrides any other ignore logic. Multiple glob flags may
-be used. Globbing rules match \fB.gitignore\fP globs. Precede a glob with a
-\fB!\fP to exclude it. If multiple globs match a file or directory, the glob
-given later in the command line takes precedence. Globs used via this flag are
+be used. Globbing rules match \fB.gitignore\fP globs, except that brace
+alternatives are supported as an extension. Precede a glob with a \fB!\fP
+to exclude it. If multiple globs match a file or directory, the glob given
+later in the command line takes precedence. Globs used via this flag are
 matched case insensitively.
 "
     }
@@ -5972,7 +5975,8 @@ then it is possible to use \fB\-\-pre\fP \fIpre-pdftotext\fP
 the \fIpre-pdftotext\fP command on files with a \fI.pdf\fP extension.
 .sp
 Multiple \flag{pre-glob} flags may be used. Globbing rules match
-\fBgitignore\fP globs. Precede a glob with a \fB!\fP to exclude it.
+\fBgitignore\fP globs, except that brace alternatives are supported as an
+extension. Precede a glob with a \fB!\fP to exclude it.
 .sp
 This flag has no effect if the \flag{pre} flag is not used.
 "#

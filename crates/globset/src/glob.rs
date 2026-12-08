@@ -236,6 +236,9 @@ struct GlobOptions {
     /// Whether or not an empty case in an alternate will be removed.
     /// e.g., when enabled, `{,a}` will match "" and "a".
     empty_alternates: bool,
+    /// Whether or not `{` and `}` are treated as literal characters instead
+    /// of alternate group delimiters.
+    literal_braces: bool,
     /// Whether or not an unclosed character class is allowed. When an unclosed
     /// character class is found, the opening `[` is treated as a literal `[`.
     /// When this isn't enabled, an opening `[` without a corresponding `]` is
@@ -250,6 +253,7 @@ impl GlobOptions {
             literal_separator: false,
             backslash_escape: !is_separator('\\'),
             empty_alternates: false,
+            literal_braces: false,
             allow_unclosed_class: false,
         }
     }
@@ -670,6 +674,22 @@ impl<'a> GlobBuilder<'a> {
         self
     }
 
+    /// Toggle whether `{` and `}` are treated as literal characters instead
+    /// of delimiters for alternate groups.
+    ///
+    /// For example, when this is set, the glob `{a,b}` matches the literal
+    /// string `{a,b}` instead of matching either `a` or `b`. Since alternate
+    /// groups can't be opened when this is set, commas are always treated as
+    /// literal characters as well.
+    ///
+    /// By default, this is false and `{a,b}` is treated as an alternate
+    /// group. Some formats, such as gitignore patterns, do not support
+    /// alternate groups and benefit from enabling this option.
+    pub fn literal_braces(&mut self, yes: bool) -> &mut GlobBuilder<'a> {
+        self.opts.literal_braces = yes;
+        self
+    }
+
     /// Toggle whether unclosed character classes are allowed. When allowed,
     /// a `[` without a matching `]` is treated literally instead of resulting
     /// in a parse error.
@@ -877,6 +897,12 @@ impl<'a> Parser<'a> {
                 '?' => self.push_token(Token::Any)?,
                 '*' => self.parse_star()?,
                 '[' if !self.found_unclosed_class => self.parse_class()?,
+                '{' if self.opts.literal_braces => {
+                    self.push_token(Token::Literal('{'))?
+                }
+                '}' if self.opts.literal_braces => {
+                    self.push_token(Token::Literal('}'))?
+                }
                 '{' => self.push_alternate()?,
                 '}' => self.pop_alternate()?,
                 ',' => self.parse_comma()?,
@@ -1442,6 +1468,83 @@ mod tests {
         let deep_pat = "{".repeat(14_000) + "a" + &"}".repeat(14_000);
         let err = Glob::new(&deep_pat).unwrap_err();
         assert_eq!(&ErrorKind::TooManyNestedAlternates, err.kind());
+    }
+
+    fn glob_with_literal_braces(pattern: &str) -> Glob {
+        GlobBuilder::new(pattern).literal_braces(true).build().unwrap()
+    }
+
+    #[test]
+    fn literal_braces_are_parsed_as_literals() {
+        let pat = glob_with_literal_braces("{a,b}");
+        assert_eq!(
+            vec![
+                Literal('{'),
+                Literal('a'),
+                Literal(','),
+                Literal('b'),
+                Literal('}'),
+            ],
+            pat.tokens.0
+        );
+    }
+
+    #[test]
+    fn literal_braces_are_escaped_in_regex() {
+        let pat = glob_with_literal_braces("{a,b}");
+        assert_eq!(r"(?-u)^\{a,b\}$", pat.regex());
+    }
+
+    #[test]
+    fn literal_braces_match_literal_alternate_pattern() {
+        let matcher = glob_with_literal_braces("*.{txt,rs}").compile_matcher();
+        assert!(matcher.is_match("foo.{txt,rs}"));
+    }
+
+    #[test]
+    fn literal_braces_do_not_match_alternates() {
+        let matcher = glob_with_literal_braces("*.{txt,rs}").compile_matcher();
+        assert!(!matcher.is_match("foo.txt"));
+        assert!(!matcher.is_match("foo.rs"));
+    }
+
+    #[test]
+    fn literal_braces_match_empty_group_literally() {
+        let matcher = glob_with_literal_braces("*.txt{}").compile_matcher();
+        assert!(matcher.is_match("foo.txt{}"));
+        assert!(!matcher.is_match("foo.txt"));
+    }
+
+    #[test]
+    fn literal_braces_match_unclosed_group_literally() {
+        let matcher = glob_with_literal_braces("{foo").compile_matcher();
+        assert!(matcher.is_match("{foo"));
+        assert!(!matcher.is_match("foo"));
+    }
+
+    #[test]
+    fn literal_braces_match_unopened_group_literally() {
+        let matcher = glob_with_literal_braces("foo}").compile_matcher();
+        assert!(matcher.is_match("foo}"));
+        assert!(!matcher.is_match("foo"));
+    }
+
+    #[test]
+    fn literal_braces_match_nested_braces_literally() {
+        let pattern = "{{cookiecutter.project_name}}.yml";
+        let matcher = glob_with_literal_braces(pattern).compile_matcher();
+        assert!(matcher.is_match(pattern));
+        assert!(!matcher.is_match("cookiecutter.project_name.yml"));
+    }
+
+    #[test]
+    fn literal_braces_disabled_preserves_alternates() {
+        let pat =
+            GlobBuilder::new("{a,b}").literal_braces(false).build().unwrap();
+        let matcher = pat.compile_matcher();
+        assert!(matcher.is_match("a"));
+        assert!(matcher.is_match("b"));
+        assert!(!matcher.is_match("{a,b}"));
     }
 
     const CASEI: Options = Options {

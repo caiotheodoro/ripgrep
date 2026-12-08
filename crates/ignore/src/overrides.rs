@@ -2,7 +2,8 @@
 The overrides module provides a way to specify a set of override globs.
 
 This provides functionality similar to `--include` or `--exclude` in command
-line tools.
+line tools. Override globs use gitignore-like matching rules, but retain
+globset's `{a,b}` alternation extension.
 */
 
 use std::path::Path;
@@ -122,6 +123,7 @@ impl OverrideBuilder {
     /// Matching is done relative to the directory path provided.
     pub fn new<P: AsRef<Path>>(path: P) -> OverrideBuilder {
         let mut builder = GitignoreBuilder::new(path);
+        builder.literal_braces(false);
         builder.allow_unclosed_class(false);
         OverrideBuilder { builder }
     }
@@ -135,10 +137,11 @@ impl OverrideBuilder {
 
     /// Add a glob to the set of overrides.
     ///
-    /// Globs provided here have precisely the same semantics as a single
-    /// line in a `gitignore` file, where the meaning of `!` is inverted:
-    /// namely, `!` at the beginning of a glob will ignore a file. Without `!`,
-    /// all matches of the glob provided are treated as whitelist matches.
+    /// Globs provided here use the same matching rules as a single line in a
+    /// `gitignore` file, except that `{a,b}` alternation is supported. The
+    /// meaning of `!` is inverted: namely, `!` at the beginning of a glob will
+    /// ignore a file. Without `!`, all matches of the glob provided are
+    /// treated as whitelist matches.
     pub fn add(&mut self, glob: &str) -> Result<&mut OverrideBuilder, Error> {
         self.builder.add_line(None, glob)?;
         Ok(self)
@@ -214,6 +217,14 @@ mod tests {
         assert!(ov.matched("a.rs", true).is_none());
         assert!(ov.matched("a.bar", false).is_ignore());
         assert!(ov.matched("a.bar", true).is_ignore());
+    }
+
+    #[test]
+    fn braces_still_alternate() {
+        let ov = ov(&["*.{txt,rs}"]);
+        assert!(ov.matched("foo.txt", false).is_whitelist());
+        assert!(ov.matched("foo.rs", false).is_whitelist());
+        assert!(ov.matched("foo.{txt,rs}", false).is_ignore());
     }
 
     #[test]
